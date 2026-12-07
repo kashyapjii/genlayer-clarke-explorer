@@ -17,3 +17,7 @@ export const VALIDATOR_WALLET = [
   'function owner() view returns (address)',
   'function getIdentity() view returns ((string moniker, string logoUri, string website, string description, string email, string twitter, string telegram, string github, bytes extraCid))',
 ];
+// ConsensusDataBigRounds (genlayer-js CONSENSUS_DATA_BIG_ROUNDS_TRAIN_ABI): the round's validator list lives here.
+export const BIG_ROUNDS = [
+  'function getRoundValidatorsPaged(bytes32 _txId, uint256 _round, uint256 _offset, uint256 _limit) view returns (address[] page, uint256 total)',
+];

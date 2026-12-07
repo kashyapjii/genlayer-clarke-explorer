@@ -2,7 +2,7 @@
 import * as V from './vendor/gl.min.js';
 import * as L from './lib.js';
 import { NETWORKS, CHAIN, knownContracts, SEAT_TRACKER } from './networks.js';
-import { ROUNDS_STORAGE, VALIDATOR_WALLET } from './abis.js';
+import { ROUNDS_STORAGE, VALIDATOR_WALLET, BIG_ROUNDS } from './abis.js';
 
 const params = new URLSearchParams(location.search);
 const NET = NETWORKS[params.get('net')] ? params.get('net') : 'clarke';
@@ -13,6 +13,7 @@ const SDK = { testnetClarke: V.testnetClarke, testnetBradbury: V.testnetBradbury
 const MAIN_ABI = SDK[N.sdkChain].consensusMainContract.abi;
 const STAKING_ABI = SDK[N.sdkChain].stakingContract.abi;
 const RS_ABI = V.parseAbi(ROUNDS_STORAGE);
+const BR_ABI = V.parseAbi(BIG_ROUNDS);
 const WALLET_ABI = V.parseAbi(VALIDATOR_WALLET);
 const KNOWN = knownContracts();
 
@@ -215,8 +216,9 @@ async function pageGl() {
   const all = await liveGlTxs(latest);
   const draw = () => {
     const f = $('#fs').value;
-    const list = all.filter((t) => !f || (f === 'APPEALED' ? t.appeals > 0 : t.status === f));
+    const list = all.filter((t) => !f || (f === 'APPEALED' ? t.appeals > 0 : f === 'UNDETERMINED' ? (t.status === f || t.undetermined) : t.status === f));
     $('#cnt').textContent = `${fmt(list.length)} of ${fmt(all.length)} indexed transactions (newest first)`;
+    if (!list.length && all.length) { $('#gll').innerHTML = `<div class="empty">No indexed transaction matches “${esc(f)}”.</div>`; return; }
     renderGlList($('#gll'), list.slice(0, 200), false);
   };
   $('#fs').onchange = draw; draw();
@@ -291,7 +293,7 @@ async function pageEvmTx(tx) {
     ['From', addrLink(tx.from, { full: true })],
     ['To', addrLink(tx.to, { full: true })],
     dep && ['GenLayer deployment', `<span class="pill">${esc(NETWORKS[dep].name)}</span>`],
-    ['Method', d ? `<span class="pill">${esc(d.name)}</span>${d.contract ? ` <span class="muted">on ${esc(d.contract)} ABI</span>` : ''}` : 'transfer'],
+    ['Method', d ? `<span class="pill">${esc(d.name)}</span>${d.contract ? `&nbsp;<span class="muted">on ${esc(d.contract)} ABI</span>` : ''}` : 'transfer'],
     glIds.length && ['GenLayer transaction(s)', glIds.map((id) => txLink(id, 66)).join('<br>')],
     ['Value', `${L.fmtGen(tx.value, 8)} GEN`],
     ['Transaction fee', rc ? `${L.fmtGen(fee, 10)} GEN` : '—'],
@@ -363,7 +365,7 @@ async function renderRounds(id, t) {
   for (let r = 0; r <= last; r++) {
     const R = BigInt(r);
     const [page, votes, hashes, result, leaderIdx, bond, rot, vc, vr] = await Promise.all([
-      rpc.readContract({ ...RS, functionName: 'getRoundValidatorsPage', args: [id, R, 0n, 100n] }),
+      rpc.readContract({ address: N.contracts.ConsensusDataBigRounds, abi: BR_ABI, functionName: 'getRoundValidatorsPaged', args: [id, R, 0n, 100n] }),
       rpc.readContract({ ...RS, functionName: 'getValidatorVotes', args: [id, R] }),
       rpc.readContract({ ...RS, functionName: 'getValidatorResultHash', args: [id, R] }),
       rpc.readContract({ ...RS, functionName: 'getResult', args: [id, R] }),
@@ -387,17 +389,19 @@ async function renderRounds(id, t) {
   }).join('') + `<div class="note">Validators in the same <b>result hash group</b> computed the same output. GenLayer accepts when a majority of the round agrees with the leader (Optimistic Democracy); a disagreeing or undetermined round can be appealed, which adds a larger round.</div>`;
 }
 
+// Raw eth_getLogs so the indexed txId topic filter is applied on the node (viem getLogs only filters via an event ABI).
 async function getTxLogs(id, fromBlock) {
   const latest = await rpc.getBlockNumber();
-  const args = { address: N.contracts.ConsensusMain, topics: [null, id] };
-  try { return await rpc.getLogs({ ...args, fromBlock, toBlock: latest }); } catch { /* range too wide; chunk */ }
+  const hex = (n) => '0x' + n.toString(16);
+  const req = (from, to) => rpc.request({ method: 'eth_getLogs', params: [{ address: N.contracts.ConsensusMain, topics: [null, id], fromBlock: hex(from), toBlock: hex(to) }] });
+  const fix = (logs) => logs.map((l) => ({ ...l, blockNumber: BigInt(l.blockNumber), logIndex: Number(l.logIndex), transactionIndex: Number(l.transactionIndex) }));
+  try { return fix(await req(fromBlock, latest)); } catch { /* range too wide for the node; chunk it */ }
   const out = [];
-  for (let s = fromBlock; s <= latest && out.length < 400; s += 2000n) {
-    const e = s + 1999n > latest ? latest : s + 1999n;
-    out.push(...(await rpc.getLogs({ ...args, fromBlock: s, toBlock: e })));
-    if (s - fromBlock > 40000n) break;
+  for (let s = fromBlock; s <= latest; s += 2000n) {
+    out.push(...(await req(s, s + 1999n > latest ? latest : s + 1999n)));
+    if (s - fromBlock > 60000n) break;
   }
-  return out;
+  return fix(out);
 }
 
 async function renderEvents(id, t) {
