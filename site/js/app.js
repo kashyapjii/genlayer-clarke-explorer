@@ -157,11 +157,16 @@ async function pageHome() {
   async function refresh() {
     const latest = await rpc.getBlockNumber();
     const have = new Set(blocks.map((b) => b.number));
-    const want = [...Array(30)].map((_, i) => latest - BigInt(i)).filter((n) => n >= 0n && !have.has(n));
-    const got = await Promise.all(want.map((n) => rpc.getBlock({ blockNumber: n, includeTransactions: true })));
-    blocks = [...got, ...blocks].sort((a, b) => Number(b.number - a.number)).slice(0, 30);
+    const want = [...Array(20)].map((_, i) => latest - BigInt(i)).filter((n) => n >= 0n && !have.has(n));
+    const got = [];
+    for (let i = 0; i < want.length; i += 10) { // small batches: one throttled block must not sink the whole page
+      const r = await Promise.allSettled(want.slice(i, i + 10).map((n) => rpc.getBlock({ blockNumber: n, includeTransactions: true })));
+      got.push(...r.filter((x) => x.status === 'fulfilled').map((x) => x.value));
+    }
+    blocks = [...got, ...blocks].sort((a, b) => Number(b.number - a.number)).slice(0, 20);
+    if (!blocks.length) throw new Error('no blocks yet');
     $('#sBlock').innerHTML = blockLink(Number(latest));
-    $('#sBlockS').innerHTML = `${L.timeAgo(blocks[0].timestamp, nowS())} · ${fmt(L.txPerMinute(blocks), 1)} tx/min (last 30 blocks)`;
+    $('#sBlockS').innerHTML = `${L.timeAgo(blocks[0].timestamp, nowS())} · ${fmt(L.txPerMinute(blocks), 1)} tx/min (last ${blocks.length} blocks)`;
     $('#lBlocks').innerHTML = blocks.slice(0, 10).map((b) => {
       const user = b.transactions.filter((x) => !L.isSystemTx(x));
       return `<li><div class="ico">Bk</div><div>${blockLink(Number(b.number))}<div class="muted small">${L.timeAgo(b.timestamp, nowS())}</div></div>
@@ -175,7 +180,7 @@ async function pageHome() {
       return `<li><div class="ico">Tx</div><div>${txLink(x.hash, 12)}<div class="muted small">${L.timeAgo(x.ts, nowS())}</div></div>
         <div class="trunc">From ${addrLink(x.from)}<div class="small trunc">To ${addrLink(x.to)}</div></div>
         <div><span class="pill" title="method">${esc(d?.name || 'transfer')}</span>${dep ? `<div class="small muted">${esc(NETWORKS[dep].name.replace('Testnet ', ''))}</div>` : ''}</div></li>`;
-    }).join('') || '<li class="empty">No user transactions in the last 30 blocks.</li>';
+    }).join('') || '<li class="empty">No user transactions in the latest blocks.</li>';
     const gtx = await liveGlTxs(latest);
     renderGlList($('#lGl'), gtx.slice(0, 10), true);
     const c = glIndex.counts || {};
@@ -189,8 +194,16 @@ async function pageHome() {
     tickEpoch();
     $('#sEpochS').insertAdjacentHTML('beforeend', `<br>active validator set: ${fmt(e.active)}`);
   }
-  await Promise.allSettled([refresh(), refreshEpoch()]);
-  timers.push(setInterval(() => refresh().catch(() => {}), 15000));
+  let busy = false;
+  const safeRefresh = async () => {
+    if (busy) return; busy = true;
+    try { await refresh(); } catch (e) {
+      console.warn('home refresh', e);
+      if (!blocks.length) { $('#lBlocks').innerHTML = $('#lTxs').innerHTML = '<li class="empty">Waiting for the public RPC (rate-limited), retrying…</li>'; setTimeout(safeRefresh, 4000); }
+    } finally { busy = false; }
+  };
+  await Promise.allSettled([safeRefresh(), refreshEpoch()]);
+  timers.push(setInterval(safeRefresh, 15000));
   timers.push(setInterval(() => { tickEpoch(); }, 1000));
   timers.push(setInterval(() => refreshEpoch().catch(() => {}), 120000));
 }
@@ -203,7 +216,7 @@ function renderGlList(el, list, compact) {
     return;
   }
   el.innerHTML = `<div class="tbl-wrap"><table><thead><tr><th>GenLayer Tx ID</th><th>Status</th><th>Intelligent Contract</th><th>Leader</th><th class="num">Votes</th><th class="num">Appeals</th><th>Block</th>${compact ? '' : '<th class="num">Fees distributed (GEN)</th>'}</tr></thead><tbody>
-  ${list.map((t) => `<tr><td>${txLink(t.txId, 12)}</td><td>${badge(t.status)}${t.rotations ? ` <span class="pill" title="leader rotations">↻${t.rotations}</span>` : ''}</td><td>${addrLink(t.recipient)}</td><td>${addrLink(t.leader)}</td><td class="num">${fmt(t.votesRevealed)}</td><td class="num">${t.appeals ? `<span class="badge appeal">${t.appeals}</span>` : '0'}</td><td>${blockLink(t.lastBlock)}</td>${compact ? '' : `<td class="num">${L.fmtGen(t.feesDistributed, 6)}</td>`}</tr>`).join('')}
+  ${list.map((t) => `<tr><td>${txLink(t.txId, 12)}</td><td>${badge(t.status)}${t.undetermined && t.status !== 'UNDETERMINED' ? ' <span class="pill" title="a round ended UNDETERMINED">undetermined</span>' : ''}${t.rotations ? ` <span class="pill" title="leader rotations">↻${t.rotations}</span>` : ''}</td><td>${addrLink(t.recipient)}</td><td>${addrLink(t.leader)}</td><td class="num">${fmt(t.votesRevealed)}</td><td class="num">${t.appeals ? `<span class="badge appeal">${t.appeals}</span>` : '0'}</td><td>${blockLink(t.lastBlock)}</td>${compact ? '' : `<td class="num">${L.fmtGen(t.feesDistributed, 6)}</td>`}</tr>`).join('')}
   </tbody></table></div>`;
 }
 
@@ -385,7 +398,7 @@ async function renderRounds(id, t) {
   for (let r = 0; r <= last; r++) {
     const R = BigInt(r);
     const [page, votes, hashes, result, leaderIdx, bond, rot, vc, vr] = await Promise.all([
-      rpc.readContract({ address: N.contracts.ConsensusDataBigRounds, abi: BR_ABI, functionName: 'getRoundValidatorsPaged', args: [id, R, 0n, 100n] }),
+      rpc.readContract({ address: N.contracts.ConsensusDataBigRounds, abi: BR_ABI, functionName: 'getRoundValidatorsPaged', args: [id, R, 0n, 64n] }), // page size max 64 (genlayer-js TRANSACTION_PAGE_SIZE)
       rpc.readContract({ ...RS, functionName: 'getValidatorVotes', args: [id, R] }),
       rpc.readContract({ ...RS, functionName: 'getValidatorResultHash', args: [id, R] }),
       rpc.readContract({ ...RS, functionName: 'getResult', args: [id, R] }),

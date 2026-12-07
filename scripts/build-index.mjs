@@ -113,6 +113,10 @@ async function indexValidators(net, latest) {
   for (let s = 0n; s < count; s += 100n) addrs.push(...(await r('getValidatorsJoined', [s, 100n])));
   const list = [...new Set(addrs.map((a) => a.toLowerCase()))].filter((a) => !/^0x0{40}$/.test(a));
   const active = new Set((selectable || []).map((a) => a.toLowerCase()));
+  // identity/operator reads can be throttled; fall back to the last published snapshot for those fields
+  let prevV = null;
+  try { const r = await fetch(`${PAGES}data/${net}/validators.json?t=${Date.now()}`); if (r.ok) prevV = await r.json(); } catch { /* first run */ }
+  const prevBy = new Map((prevV?.validators || []).map((x) => [x.address, x]));
   const rows = [];
   for (let i = 0; i < list.length; i += 5) {
     const chunk = list.slice(i, i + 5);
@@ -120,14 +124,18 @@ async function indexValidators(net, latest) {
       const [view, banned, identity, operator] = await Promise.all([
         r('validatorView', [a]),
         r('isValidatorBanned', [a]).catch(() => false),
-        retry(() => client.readContract({ address: a, abi: WALLET, functionName: 'getIdentity' }), 2).catch(() => null),
-        retry(() => client.readContract({ address: a, abi: WALLET, functionName: 'operator' }), 2).catch(() => null),
+        retry(() => client.readContract({ address: a, abi: WALLET, functionName: 'getIdentity' }), 4).catch(() => null),
+        retry(() => client.readContract({ address: a, abi: WALLET, functionName: 'operator' }), 4).catch(() => null),
       ]);
       const self = Number(formatEther(view.vStake + view.vDeposit - view.vWithdrawal));
       const delegated = Number(formatEther(view.dStake));
+      const p = prevBy.get(a);
       return {
-        address: a, moniker: identity?.moniker || '', website: identity?.website || '', twitter: identity?.twitter || '',
-        operator: operator ? operator.toLowerCase() : null,
+        address: a,
+        moniker: identity ? identity.moniker || '' : p?.moniker || '',
+        website: identity ? identity.website || '' : p?.website || '',
+        twitter: identity ? identity.twitter || '' : p?.twitter || '',
+        operator: operator ? operator.toLowerCase() : p?.operator ?? null,
         vStake: Number(formatEther(view.vStake)), vDeposit: Number(formatEther(view.vDeposit)), vWithdrawal: Number(formatEther(view.vWithdrawal)),
         self, delegated, total: self + delegated,
         ePrimed: Number(view.ePrimed), eBanned: Number(view.eBanned), banned: Boolean(banned), quarantined: qSet.has(a), active: active.has(a),
