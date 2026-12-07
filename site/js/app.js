@@ -76,6 +76,8 @@ function nameOf(addr) {
   if (v?.moniker) return `${v.moniker} (validator)`;
   const op = validatorsSnap?.byOperator?.get(a);
   if (op) return `${op.moniker || L.short(op.address)} (operator)`;
+  const o = otherNames.get(a);
+  if (o) return `${o.v.moniker || L.short(o.v.address)} (${NETWORKS[OTHER].name.replace('Testnet ', '')} ${o.kind})`;
   return '';
 }
 function addrLink(addr, { full = false } = {}) {
@@ -113,9 +115,11 @@ function decodeLogs(logs) {
   return out;
 }
 
-async function loadJSON(path) {
-  try { const r = await fetch(`./data/${NET}/${path}?t=${Math.floor(Date.now() / 60000)}`); return r.ok ? await r.json() : null; } catch { return null; }
+async function loadJSON(path, net = NET) {
+  try { const r = await fetch(`./data/${net}/${path}?t=${Math.floor(Date.now() / 60000)}`); return r.ok ? await r.json() : null; } catch { return null; }
 }
+// Validators of the other deployment, only for labelling addresses (the chain is shared).
+let otherNames = new Map();
 async function ensureSnapshots() {
   if (!validatorsSnap) {
     const v = await loadJSON('validators.json');
@@ -123,7 +127,11 @@ async function ensureSnapshots() {
     validatorsSnap.byAddr = new Map(validatorsSnap.validators.map((x) => [x.address, x]));
     validatorsSnap.byOperator = new Map(validatorsSnap.validators.filter((x) => x.operator).map((x) => [x.operator, x]));
   }
-  if (!glIndex) glIndex = (await loadJSON('gltx.json')) || { txs: [], counts: {} };
+  if (!glIndex) {
+    const [g, o] = await Promise.all([loadJSON('gltx.json'), loadJSON('validators.json', OTHER)]);
+    glIndex = g || { txs: [], counts: {} };
+    for (const v of o?.validators || []) { otherNames.set(v.address, { v, kind: 'validator' }); if (v.operator) otherNames.set(v.operator, { v, kind: 'operator' }); }
+  }
 }
 
 // Live tail of consensus events (last ~1,800 blocks) merged over the cron index.
@@ -231,7 +239,7 @@ async function pageHome() {
   timers.push(setInterval(() => { tickEpoch(); }, 1000));
   timers.push(setInterval(() => refreshEpoch().catch(() => {}), 120000));
 }
-function validatorsDep(addr) { return validatorsSnap?.byAddr?.get(String(addr).toLowerCase()) ? NET : null; }
+function validatorsDep(addr) { const a = String(addr).toLowerCase(); return validatorsSnap?.byAddr?.get(a) ? NET : otherNames.get(a)?.kind === 'validator' ? OTHER : null; }
 function ago(iso) { if (!iso) return ''; const m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`; }
 
 function renderGlList(el, list, compact) {
