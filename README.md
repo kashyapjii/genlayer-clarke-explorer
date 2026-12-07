@@ -14,7 +14,7 @@ Optimistic Democracy lifecycle, every round with the leader and each validator's
 |---|---|
 | **Home** | Big search; stats cards (latest block + tx/min, GenLayer tx count, epoch + live countdown to the next epoch, total stake); **Latest Blocks** and **Latest Transactions** side by side; **Latest GenLayer Transactions** with status badges |
 | **GenLayer tx** (`#/tx/<txId>`) | **Overview** – status badge and lifecycle stepper (PENDING → PROPOSING → COMMITTING → REVEALING → ACCEPTED → FINALIZED, side states UNDETERMINED / LEADER_TIMEOUT / APPEAL_* / CANCELED), consensus result (MAJORITY_AGREE, NO_MAJORITY…), execution result, protocol lifecycle (stored vs projected status, next resolution action), sender, Intelligent Contract, activator, leader, timestamps, read-state blocks, calldata · **Consensus** – one table per round (round 0 + appeal rounds): leader, each validator's vote, result-hash groups, votes committed/revealed, appeal bond, rotations left · **Events, Appeals & Fees** – full ConsensusMain event timeline linked to the EVM txs, `AppealStarted` / bond returns / tribunal votes, `UnifiedFeesDistributed` split by role (leader / validator / appellant / sender refund) with shares, receipt-fee estimate and refunds |
-| **EVM tx** (`#/tx/<hash>`) | Plain key-value table, method decoded against the ConsensusMain / Staking / validator-wallet ABIs, decoded logs, and links to the GenLayer tx IDs it touched |
+| **EVM tx** (`#/tx/<hash>`) | Plain key-value table, method decoded against the ConsensusMain / Staking / validator-wallet ABIs, **revert reason** of failed txs decoded from the GenLayer custom errors (replayed one block earlier), decoded logs, and links to the GenLayer tx IDs it touched |
 | **Block** (`#/block/<n>`) | Key-value overview + its transactions (ArbOS system tx labelled) |
 | **Address** (`#/address/<a>`) | Balance, nonce, EOA / contract / Intelligent Contract; for a validator wallet: moniker, operator, owner, self / delegated stake, primed epoch, banned, quarantined; GenLayer txs it was involved in |
 | **Validators** | Plain table of every validator that joined the deployment: moniker, validator, operator, self stake, delegated, total, status (Primed / Pending / Banned / Quarantined / No stake), primed epoch; filter by name or status |
@@ -29,7 +29,7 @@ Seat economics (42k GEN line, Staking Points, pool share) live in the sister pro
 ## Clarke right now
 
 At the time of writing Clarke is in **epoch 0 with an active validator set of 0**, and its ConsensusMain has emitted no `NewTransaction` yet,
-so the Clarke GenLayer-transaction list is empty and says so. Everything else on Clarke (85 joined validators, stake, epoch countdown, staking
+so the Clarke GenLayer-transaction list is empty and says so. Submissions are being rejected on-chain: e.g. [this `addTransaction`](https://kashyapjii.github.io/genlayer-clarke-explorer/#/tx/0xd0b46f88fdece04e5d7c18725a0c0e4867ea14ebc7759af389000a123827168c) reverts with `TooFewValidatorsForAdmission(0, 5)`, which the explorer decodes. Everything else on Clarke (85 joined validators, stake, epoch countdown, staking
 transactions, blocks, addresses) is live. The consensus views are verified on Bradbury today and will show Clarke transactions with no change
 the moment the first one lands (both the live tail and the cron indexer already scan Clarke's ConsensusMain).
 

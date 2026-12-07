@@ -20,12 +20,36 @@ const KNOWN = knownContracts();
 // ---------- RPC (batched, rate-limit aware) ----------
 let rlNotice = 0;
 const transport = V.http(CHAIN.rpc, {
-  batch: { batchSize: 20, wait: 25 }, retryCount: 4, retryDelay: 2500, timeout: 30000,
+  batch: { batchSize: 10, wait: 40 }, retryCount: 4, retryDelay: 2500, timeout: 30000,
   onFetchResponse(res) { if (res.status === 429) { rlNotice = Date.now(); showWarn(); } },
 });
 const rpc = V.createPublicClient({ transport });
+// Conduit's public RPC rate-limits individual calls inside a batch (JSON-RPC error -32017), which viem does not retry.
+// Retry those with jittered exponential backoff so a throttled element never fails a whole page.
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const isRateLimit = (e) => { for (let x = e; x; x = x.cause) if (/rate limit|429|-32017/i.test(String(x.details || x.message || ''))) return true; return false; };
+function withRetry(fn, tries = 6) {
+  return async (...a) => {
+    for (let i = 0; ; i++) {
+      try { return await fn(...a); } catch (e) {
+        if (!isRateLimit(e) || i >= tries) throw e;
+        rlNotice = Date.now(); showWarn();
+        await sleep(700 * 2 ** i + Math.random() * 600);
+      }
+    }
+  };
+}
+for (const k of ['readContract', 'getBlock', 'getBlockNumber', 'getLogs', 'request', 'getTransaction', 'getTransactionReceipt', 'getBalance', 'getTransactionCount', 'getCode']) rpc[k] = withRetry(rpc[k].bind(rpc));
 const glClients = {};
-const gl = (net) => (glClients[net] ||= V.createClient({ chain: SDK[NETWORKS[net].sdkChain] }));
+const gl = (net) => {
+  if (!glClients[net]) {
+    const c = V.createClient({ chain: SDK[NETWORKS[net].sdkChain] });
+    c.getTransaction = withRetry(c.getTransaction.bind(c));
+    if (c.advanced?.getTransactionLifecycle) c.advanced.getTransactionLifecycle = withRetry(c.advanced.getTransactionLifecycle.bind(c.advanced));
+    glClients[net] = c;
+  }
+  return glClients[net];
+};
 
 function showWarn() {
   const el = document.getElementById('rpcWarn');
