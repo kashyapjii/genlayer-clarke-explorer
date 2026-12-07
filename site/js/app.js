@@ -199,7 +199,7 @@ function ago(iso) { if (!iso) return ''; const m = Math.round((Date.now() - Date
 
 function renderGlList(el, list, compact) {
   if (!list.length) {
-    el.innerHTML = `<div class="note">No Intelligent Contract transactions have been seen on <b>${esc(N.name)}</b> in the indexed range yet.${NET === 'clarke' ? ` Clarke is in epoch ${esc(validatorsSnap?.epoch?.current ?? 0)} with an active validator set of ${esc(validatorsSnap?.epoch?.activeValidators ?? 0)}, so its consensus contracts have not processed a transaction yet. This list fills in automatically when the first one lands. To see the consensus views working on live data now, switch to <a href="?net=bradbury#/gl">Testnet Bradbury</a> (same contracts, same chain).` : ''}</div>`;
+    el.innerHTML = `<div class="note">No Intelligent Contract transactions have been seen on <b>${esc(N.name)}</b> in the indexed range yet.${NET === 'clarke' ? ` Clarke is in epoch ${esc(validatorsSnap?.epoch?.current ?? 0)} with an active validator set of ${esc(validatorsSnap?.epoch?.activeValidators ?? 0)}, so its consensus contracts have not processed a transaction yet${(validatorsSnap?.epoch?.activeValidators ?? 0) < 5 ? `: with fewer than 5 active validators ConsensusMain rejects submissions with <code>TooFewValidatorsForAdmission</code> (example: ${txLink('0xd0b46f88fdece04e5d7c18725a0c0e4867ea14ebc7759af389000a123827168c', 10)})` : ''}. This list fills in automatically when the first one lands. To see the consensus views working on live data now, switch to <a href="?net=bradbury#/gl">Testnet Bradbury</a> (same contracts, same chain).` : ''}</div>`;
     return;
   }
   el.innerHTML = `<div class="tbl-wrap"><table><thead><tr><th>GenLayer Tx ID</th><th>Status</th><th>Intelligent Contract</th><th>Leader</th><th class="num">Votes</th><th class="num">Appeals</th><th>Block</th>${compact ? '' : '<th class="num">Fees distributed (GEN)</th>'}</tr></thead><tbody>
@@ -277,6 +277,24 @@ async function pageHash(h) {
   app().innerHTML = `<div class="card pad">No EVM transaction or GenLayer transaction (Clarke or Bradbury) found for <span class="mono">${esc(h)}</span>.</div>`;
 }
 
+// Replay a reverted call one block earlier to recover its custom error (e.g. Clarke's TooFewValidatorsForAdmission).
+async function revertReason(tx) {
+  const hex = (n) => '0x' + BigInt(n).toString(16);
+  try {
+    await rpc.request({ method: 'eth_call', params: [{ from: tx.from, to: tx.to, data: tx.input, value: hex(tx.value), gas: hex(tx.gas) }, hex(tx.blockNumber - 1n)] });
+    return null;
+  } catch (e) {
+    let x = e, data;
+    while (x) { if (typeof x.data === 'string' && x.data.startsWith('0x')) { data = x.data; break; } if (typeof x.data?.data === 'string') { data = x.data.data; break; } x = x.cause; }
+    if (!data) return { text: e.details || e.shortMessage || 'reverted' };
+    for (const abi of [MAIN_ABI, SDK.testnetClarke.stakingContract.abi]) {
+      try { const d = V.decodeErrorResult({ abi, data }); return { name: d.errorName, args: (d.args || []).map(String), data }; } catch { /* next */ }
+    }
+    return { data };
+  }
+}
+const ERROR_HINTS = { TooFewValidatorsForAdmission: (a) => `the deployment had ${a[0]} active validators; ${a[1]} are required to admit a transaction` };
+
 async function pageEvmTx(tx) {
   const [rc, blk] = await Promise.all([rpc.getTransactionReceipt({ hash: tx.hash }).catch(() => null), rpc.getBlock({ blockNumber: tx.blockNumber }).catch(() => null)]);
   const d = decodeInput(tx.to, tx.input);
@@ -284,10 +302,12 @@ async function pageEvmTx(tx) {
   const glIds = [...new Set(logs.map((x) => x.decoded?.args?.txId).filter(Boolean))];
   const fee = rc ? rc.gasUsed * (rc.effectiveGasPrice ?? 0n) : 0n;
   const dep = KNOWN[String(tx.to).toLowerCase()]?.net || (logs.find((x) => x.known?.net)?.known.net) || null;
+  const why = rc && rc.status !== 'success' ? await revertReason(tx).catch(() => null) : null;
   app().innerHTML = `<div class="page-h"><h1>Transaction Details</h1><span class="mono">${esc(tx.hash)}</span></div>
   <div class="card"><h2>Overview</h2>${kv([
     ['Transaction hash', `<span class="mono">${esc(tx.hash)}</span>`],
     ['Status', rc ? (rc.status === 'success' ? '<span class="badge ok">Success</span>' : '<span class="badge bad">Failed</span>') : '<span class="badge pending">Pending</span>'],
+    why && ['Revert reason', why.name ? `<span class="badge bad">${esc(why.name)}(${esc(why.args.join(', '))})</span>${ERROR_HINTS[why.name] ? ` <span class="muted">${esc(ERROR_HINTS[why.name](why.args))}</span>` : ''}` : `<span class="mono">${esc(why.text || why.data)}</span>`],
     ['Block', tx.blockNumber != null ? blockLink(Number(tx.blockNumber)) : 'pending'],
     ['Timestamp', blk ? when(blk.timestamp) : '—'],
     ['From', addrLink(tx.from, { full: true })],
