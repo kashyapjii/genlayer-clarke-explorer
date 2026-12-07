@@ -115,7 +115,8 @@ test('validatorStatus', () => {
   assert.equal(L.validatorStatus({ quarantined: true, self: 10, ePrimed: 0, epoch: 1 }), 'Quarantined');
   assert.equal(L.validatorStatus({ self: 0, ePrimed: 0, epoch: 1 }), 'No stake');
   assert.equal(L.validatorStatus({ self: 90, ePrimed: 2, epoch: 3 }), 'Primed');
-  assert.match(L.validatorStatus({ self: 90, ePrimed: 2, epoch: 0 }), /^Pending/);
+  assert.match(L.validatorStatus({ self: 90, ePrimed: 0, epoch: 0 }), /epoch 0/);
+  assert.match(L.validatorStatus({ self: 90, ePrimed: 5, epoch: 3 }), /primes at epoch 5/);
 });
 
 test('calldataStrings pulls method names out of GenLayer calldata', () => {
@@ -129,4 +130,11 @@ test('feeRows labels roles and aggregates chunks', () => {
     { recipients: ['0xV', '0xS'], amounts: [5n, 1n] },
   ], { leader: '0xl', validators: ['0xv'], sender: '0xs' });
   assert.deepEqual(rows.map((r) => [r.role, r.amount]), [['Leader', '12'], ['Validator', '10'], ['Sender (refund)', '1']]);
+});
+
+test('a late VoteRevealed after TransactionAccepted does not move status backwards', () => {
+  const s = L.summarizeEvents([ev('NewTransaction', {}, 1), ev('TransactionAccepted', {}, 5, 0), ev('VoteRevealed', {}, 5, 1)])[ID];
+  assert.equal(s.status, 'ACCEPTED');
+  const u = L.summarizeEvents([ev('NewTransaction', {}, 1), ev('TransactionUndetermined', {}, 2), ev('TransactionActivated', { leader: '0xL' }, 3)])[ID];
+  assert.equal(u.status, 'PROPOSING');
 });

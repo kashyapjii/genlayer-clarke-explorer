@@ -43,6 +43,14 @@ const EVENT_STATUS = {
   TransactionLeaderTimeout: 'LEADER_TIMEOUT', TransactionCancelled: 'CANCELED', TransactionFinalized: 'FINALIZED',
 };
 const TERMINAL = new Set(['FINALIZED', 'CANCELED']);
+const SIDE = new Set(['UNDETERMINED', 'LEADER_TIMEOUT', 'VALIDATORS_TIMEOUT']);
+/** Events can land in the same block out of lifecycle order (a late VoteRevealed after TransactionAccepted); never step backwards except into an appeal or a side state. */
+function canMove(cur, next) {
+  if (TERMINAL.has(cur)) return TERMINAL.has(next);
+  if (next.startsWith('APPEAL') || SIDE.has(next) || TERMINAL.has(next)) return true;
+  if (cur.startsWith('APPEAL') || SIDE.has(cur)) return true; // a new round restarts the walk
+  return lifecycleIndex(next) >= lifecycleIndex(cur);
+}
 
 /**
  * Fold decoded consensus-main logs into one summary per GenLayer txId.
@@ -73,9 +81,7 @@ export function summarizeEvents(logs, prev = {}) {
         default: break;
       }
       const next = EVENT_STATUS[l.eventName];
-      if (next && !(TERMINAL.has(t.status) && !TERMINAL.has(next))) {
-        if (!(l.eventName === 'NewTransaction' && t.status !== 'PENDING')) t.status = next;
-      }
+      if (next && canMove(t.status, next)) t.status = next;
       if (l.eventName === 'TransactionUndetermined') t.undetermined = true;
       out[id] = t;
     }
@@ -148,7 +154,8 @@ export function validatorStatus({ banned, quarantined, ePrimed, self, epoch }) {
   if (banned) return 'Banned';
   if (quarantined) return 'Quarantined';
   if (!(self > 0)) return 'No stake';
-  if (Number(ePrimed) <= Number(epoch) && Number(epoch) > 0) return 'Primed';
+  if (Number(epoch) === 0) return 'Pending (network in epoch 0)';
+  if (Number(ePrimed) <= Number(epoch)) return 'Primed';
   return 'Pending (primes at epoch ' + Number(ePrimed) + ')';
 }
 

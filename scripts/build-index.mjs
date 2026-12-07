@@ -19,6 +19,7 @@ const RPC = process.env.RPC || CHAIN.rpc;
 const WINDOW = BigInt(process.env.WINDOW || 30000); // max blocks scanned per run per deployment
 const ONLY = process.env.ONLY; // e.g. ONLY=clarke
 const SDK = { testnetClarke, testnetBradbury };
+const SCHEMA = 2; // bump to force a fresh rescan of the window when the folding logic changes
 const WALLET = parseAbi(VALIDATOR_WALLET);
 
 const client = createPublicClient({ transport: http(RPC, { batch: { batchSize: 20, wait: 30 }, retryCount: 2, retryDelay: 3000, timeout: 45000 }) });
@@ -60,7 +61,8 @@ async function scanLogs(address, from, to) {
 async function indexTxs(net, latest) {
   const N = NETWORKS[net];
   const abi = SDK[N.sdkChain].consensusMainContract.abi;
-  const prev = await previous(net);
+  let prev = await previous(net);
+  if (prev && prev.schema !== SCHEMA) prev = null;
   const floor = latest - WINDOW;
   let from = prev?.lastScannedBlock ? BigInt(prev.lastScannedBlock) + 1n : (N.deployBlock ? BigInt(N.deployBlock) : floor);
   if (from < floor) from = floor;
@@ -87,6 +89,7 @@ async function indexTxs(net, latest) {
   counts.feesDistributedWei = (BigInt(counts.feesDistributedWei || 0) + fees).toString();
   const out = {
     generatedAt: new Date().toISOString(),
+    schema: SCHEMA,
     net,
     countingSince: prev?.countingSince ?? Number(from),
     lastScannedBlock: Number(latest),
