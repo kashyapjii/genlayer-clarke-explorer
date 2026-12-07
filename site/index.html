@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GenLayer Clarke Explorer</title>
+<meta name="description" content="Consensus-aware block explorer for GenLayer Testnet Clarke: Intelligent Contract transactions with status, rounds, validator votes, appeals and fees; blocks, addresses and validators. Read-only, client-side.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230784c3'/%3E%3Ctext x='16' y='22' font-size='16' text-anchor='middle' fill='white' font-family='Arial' font-weight='bold'%3EGL%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="wrap topbar-in">
+    <a class="brand" href="#/"><span class="logo">GL</span> GenLayer <b>Clarke</b> Explorer</a>
+    <nav id="nav">
+      <a href="#/" data-r="home">Home</a>
+      <a href="#/blocks" data-r="blocks">Blocks</a>
+      <a href="#/txs" data-r="txs">Transactions</a>
+      <a href="#/gl" data-r="gl">GenLayer Txs</a>
+      <a href="#/validators" data-r="validators">Validators</a>
+    </nav>
+    <label class="netsel">Deployment
+      <select id="net">
+        <option value="clarke">Testnet Clarke</option>
+        <option value="bradbury">Testnet Bradbury</option>
+      </select>
+    </label>
+  </div>
+</header>
+<section class="hero">
+  <div class="wrap">
+    <h1 id="heroTitle">The GenLayer Testnet Clarke Explorer</h1>
+    <form id="search" class="search" autocomplete="off">
+      <input id="q" type="search" placeholder="Search by Address / GenLayer Tx ID / Txn Hash / Block / Validator name" aria-label="Search">
+      <button type="submit">Search</button>
+    </form>
+    <div class="hero-sub">Chain ID 4221 · reads live from <code>rpc.testnet-chain.genlayer.com</code> in your browser · read-only</div>
+  </div>
+</section>
+<div id="rpcWarn" class="wrap warn hidden"></div>
+<main id="app" class="wrap"><div class="card pad">Loading…</div></main>
+<footer class="wrap foot">
+  <div>Open source (MIT): <a href="https://github.com/kashyapjii/genlayer-clarke-explorer">github.com/kashyapjii/genlayer-clarke-explorer</a> ·
+  Seat economics: <a href="https://kashyapjii.github.io/genlayer-clarke-seat-tracker/">Clarke Seat Tracker</a> ·
+  Official explorer: <a href="https://scan.testnet-chain.genlayer.com">scan.testnet-chain.genlayer.com</a></div>
+  <div class="muted">Data: live JSON-RPC reads + an index JSON refreshed by a GitHub Actions cron. Not affiliated with GenLayer Labs. No wallet, no keys, no transactions.</div>
+</footer>
+<script type="module" src="./js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,44 @@
+name: Index GenLayer consensus data & deploy Pages
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '*/30 * * * *' # refresh the tx index and validator snapshot every 30 minutes
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Index Clarke + Bradbury consensus events and validators (read-only RPC)
+        continue-on-error: true # keeps the last published files if the public RPC rate-limits
+        run: node scripts/build-index.mjs
+      - name: Validate index files
+        run: node --test test/data.test.mjs
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

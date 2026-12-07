@@ -1,0 +1,17 @@
+{
+ "generatedAt": "2026-12-07T06:57:33.007Z",
+ "net": "clarke",
+ "countingSince": 860111,
+ "lastScannedBlock": 866199,
+ "counts": {
+  "newTransactions": 0,
+  "finalized": 0,
+  "accepted": 0,
+  "appeals": 0,
+  "undetermined": 0,
+  "leaderTimeouts": 0,
+  "votesRevealed": 0,
+  "feesDistributedWei": "0"
+ },
+ "txs": []
+}

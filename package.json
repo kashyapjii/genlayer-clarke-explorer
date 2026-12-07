@@ -1,0 +1,21 @@
+{
+  "name": "genlayer-clarke-explorer",
+  "version": "1.0.0",
+  "description": "GenLayer-consensus-aware block explorer for GenLayer Testnet Clarke (chain 4221)",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "build:vendor": "esbuild scripts/vendor-entry.js --bundle --format=esm --minify --target=es2020 --outfile=site/js/vendor/gl.min.js",
+    "index": "node scripts/build-index.mjs",
+    "test": "node --test test/*.test.mjs",
+    "serve": "npx --yes http-server site -p 8080 -c-1"
+  },
+  "dependencies": {
+    "genlayer-js": "2.2.0",
+    "viem": "2.37.2"
+  },
+  "devDependencies": {
+    "esbuild": "0.24.0"
+  },
+  "engines": { "node": ">=20" }
+}

@@ -1,0 +1,23 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Syntax-check site and scripts
+        run: for f in site/js/*.js scripts/*.mjs; do node --check "$f"; done
+      - name: Vendor bundle is reproducible from package-lock
+        run: |
+          cp site/js/vendor/gl.min.js /tmp/committed.js
+          npm run build:vendor
+          cmp site/js/vendor/gl.min.js /tmp/committed.js && echo "bundle matches"
