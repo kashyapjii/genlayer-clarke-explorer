@@ -33,8 +33,16 @@ so the Clarke GenLayer-transaction list is empty and says so. Submissions are be
 transactions, blocks, addresses) is live. The consensus views are verified on Bradbury today and will show Clarke transactions with no change
 the moment the first one lands (both the live tail and the cron indexer already scan Clarke's ConsensusMain).
 
+GenLayer transaction (Overview tab), [live](https://kashyapjii.github.io/genlayer-clarke-explorer/?net=bradbury#/tx/0x2a4a179e8cb7c10f1abd80513e18e0de589bed2c790e5299a68f8305f63f6dfd):
+
 ![GenLayer transaction](docs/screenshot-gltx.png)
+
+Consensus tab of an undetermined tx with two appeal rounds (leader timeout in round 0, NO_MAJORITY in round 2), [live](https://kashyapjii.github.io/genlayer-clarke-explorer/?net=bradbury#/tx/0xf20fd5a4fb06208b77a9dbb6df3e75592b963a606784a50027de267041dcce95):
+
 ![Consensus rounds](docs/screenshot-consensus.png)
+
+Clarke validators (`?me=` highlights a row):
+
 ![Validators](docs/screenshot-validators.png)
 
 ## How it works (no server)
@@ -43,7 +51,7 @@ the moment the first one lands (both the live tail and the cron indexer already 
 |---|---|
 | Blocks, txs, addresses, GenLayer tx detail, rounds, votes, epoch | Read **in the browser** from `https://rpc.testnet-chain.genlayer.com/` (CORS-open). GenLayer tx decoding uses the official **genlayer-js 2.2.0** SDK (`createClient({ chain: testnetClarke })`, `getTransaction`, `advanced.getTransactionLifecycle`); rounds come from `RoundsStorage`; events from `ConsensusMain` logs filtered by the indexed `txId` topic. |
 | GenLayer tx list | Cron index (below) merged with a **live tail** of the last ~1,800 blocks of ConsensusMain events in the browser |
-| Rate limits | The public RPC is Conduit-hosted and rate-limits per IP. All reads use viem JSON-RPC **batching** (20 per request), retries with backoff, and a visible notice when throttled. viem + genlayer-js are a self-hosted esbuild bundle (`site/js/vendor/gl.min.js`, rebuild with `npm run build:vendor`; CI checks it is reproducible). |
+| Rate limits | The public RPC is Conduit-hosted and rate-limits per IP, including single calls inside a batch (error -32017). All reads use viem JSON-RPC **batching** (10 per request) and every call retries rate-limit errors with jittered exponential backoff, and a visible notice when throttled. viem + genlayer-js are a self-hosted esbuild bundle (`site/js/vendor/gl.min.js`, rebuild with `npm run build:vendor`; CI checks it is reproducible). |
 | Index | `.github/workflows/pages.yml` runs every **30 min**: `scripts/build-index.mjs` scans ConsensusMain logs for both deployments, folds them into one summary per GenLayer tx (`site/data/<net>/gltx.json`, newest 500, plus running counts) and snapshots validators (`site/data/<net>/validators.json`), then deploys `site/` to Pages. The previous index is read back from the live site, so history accumulates without commits. If the RPC rate-limits, the last published files are kept. |
 
 ### Contracts (Clarke)

@@ -475,7 +475,7 @@ async function renderEvents(id, t) {
   const dec = V.parseEventLogs({ abi: MAIN_ABI, logs: raw, strict: false }).sort((a, b) => Number(a.blockNumber - b.blockNumber) || a.logIndex - b.logIndex);
   const dist = dec.filter((d) => d.eventName === 'UnifiedFeesDistributed').map((d) => d.args);
   const appeal = dec.find((d) => d.eventName === 'AppealStarted');
-  const fees = L.feeRows(dist, { leader: t.lastLeader, validators: t.consumedValidators || [], sender: t.sender, appellant: appeal?.args?.appellant });
+  const fees = L.feeRows(dist, { leader: t.lastLeader, validators: t.consumedValidators || [], sender: t.sender, appellant: appeal?.args?.appellant || dec.find((d) => d.eventName === 'AppealBondReturned')?.args?.appealer });
   const refunds = dec.filter((d) => d.eventName === 'FeesRefunded');
   const est = dec.find((d) => d.eventName === 'ReceiptFeeEstimated');
   const appeals = dec.filter((d) => /Appeal|Tribunal/.test(d.eventName));
